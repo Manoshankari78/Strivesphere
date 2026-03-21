@@ -34,7 +34,7 @@ StriveSphere is a collaborative project management platform built as a college p
 | **A** | User authentication, profiles, JWT, team management |
 | **B** | Project & task management — Kanban, List, Calendar views |
 | **C** | Real-time collaboration — comments, @mentions, notifications |
-| **D** | AI chatbot powered by Claude (Anthropic) |
+| **D** | AI chatbot powered by Gemini (Google-GenerativeAI) |
 | **E** | File attachments, project analytics & reporting |
 
 ---
@@ -50,7 +50,7 @@ StriveSphere is a collaborative project management platform built as a college p
 | djangorestframework-simplejwt | 5.3 | JWT authentication |
 | django-cors-headers | 4.3 | Cross-origin requests |
 | Pillow | 10.0 | Image/avatar uploads |
-| anthropic | 0.25 | AI chatbot |
+| google-generativeai | Latest | AI chatbot |
 | SQLite | Built-in | Database (no setup needed) |
 
 ### Frontend
@@ -175,7 +175,7 @@ strivesphere/
 
 ### ✅ Module D — AI Chatbot
 - Floating robot button on every page when logged in
-- Powered by Claude (Anthropic API)
+- Powered by Google Gemini
 - Project-aware: sends current board state, overdue count, task breakdown as context
 - Chat history saved to database per user per project
 
@@ -398,7 +398,8 @@ EMAIL_HOST_USER     = 'your-gmail@gmail.com'
 EMAIL_HOST_PASSWORD = 'xxxx xxxx xxxx xxxx'   # Google App Password
 
 # AI (see Section 12)
-ANTHROPIC_API_KEY = 'sk-ant-...'
+GEMINI_API_KEY = 'your-gemini-api-key'
+GEMINI_MODEL = 'gemini-2.5-flash-lite'
 ```
 
 ### Step 4 — Run database migrations
@@ -469,11 +470,11 @@ DEFAULT_FROM_EMAIL  = 'StriveSphere <your-email@gmail.com>'
 EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 ```
 
-### Anthropic AI Key
+### Gemini API Key
 
-Get your key from https://console.anthropic.com:
+Get your key from https://makersuite.google.com/app/apikey
 ```python
-ANTHROPIC_API_KEY = 'sk-ant-api03-...'
+GEMINI_API_KEY = 'AI-mnt-api03-...'
 ```
 
 ### JWT Token Lifetime
@@ -551,7 +552,7 @@ All emails use `fail_silently=True` so a misconfigured SMTP server never breaks 
 
 ## 12. AI Chatbot
 
-The AI assistant is powered by **Claude claude-opus-4-5** (Anthropic).
+The AI assistant is powered by **Google Gemini API**.
 
 ### What it knows
 When you are on a project board page, the chatbot automatically receives context:
@@ -651,7 +652,7 @@ droppableId={String(board.id)}
 ```
 □  cd backend && python -m venv venv && source venv/bin/activate
 □  pip install -r requirements.txt
-□  Edit core/settings.py → set EMAIL_HOST_PASSWORD and ANTHROPIC_API_KEY
+□  Edit core/settings.py → set EMAIL_HOST_PASSWORD and GEMINI_API_KEY
 □  python manage.py makemigrations accounts projects ai
 □  python manage.py migrate
 □  python manage.py createsuperuser
@@ -664,4 +665,4 @@ droppableId={String(board.id)}
 
 ---
 
-*StriveSphere — Built with Django REST Framework + React + Claude AI*
+*StriveSphere — Built with Django REST Framework + React*

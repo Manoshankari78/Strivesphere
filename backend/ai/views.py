@@ -7,12 +7,9 @@ from django.conf import settings
 
 from .models import AIChatHistory
 from projects.models import Project, Task
-
-try:
-    import anthropic
-    ANTHROPIC_AVAILABLE = True
-except ImportError:
-    ANTHROPIC_AVAILABLE = False
+import json
+import urllib.request
+import urllib.parse
 
 
 class AIChatView(APIView):
@@ -57,25 +54,64 @@ class AIChatView(APIView):
         )
 
         response_text = ''
-        api_key = getattr(settings, 'ANTHROPIC_API_KEY', '')
+        api_key = getattr(settings, 'GEMINI_API_KEY', '')
+        model = getattr(settings, 'GEMINI_MODEL', 'gemini-2.5-flash-lite')  # ✅ fixed default
 
-        if ANTHROPIC_AVAILABLE and api_key and api_key != 'your-anthropic-api-key-here':
+        if api_key and api_key != 'your-google-gemini-api-key-here':
             try:
-                client = anthropic.Anthropic(api_key=api_key)
-                message = client.messages.create(
-                    model='claude-opus-4-5',
-                    max_tokens=1024,
-                    system=system_prompt,
-                    messages=[{'role': 'user', 'content': query}]
+                endpoint = (
+                    f'https://generativelanguage.googleapis.com/v1/models/{urllib.parse.quote(model)}:generateContent'
+                    f'?key={urllib.parse.quote(api_key)}'
                 )
-                response_text = message.content[0].text
+
+                # ✅ FIXED PAYLOAD
+                payload = {
+                    "contents": [
+                        {
+                            "parts": [
+                                {
+                                    "text": f"{system_prompt}\n\nUser: {query}"
+                                }
+                            ]
+                        }
+                    ],
+                    "generationConfig": {
+                        "temperature": 0.3,
+                        "maxOutputTokens": 1024,
+                        "candidateCount": 1,
+                    }
+                }
+
+                req = urllib.request.Request(
+                    endpoint,
+                    data=json.dumps(payload).encode('utf-8'),
+                    headers={'Content-Type': 'application/json'},
+                    method='POST',
+                )
+
+                with urllib.request.urlopen(req, timeout=30) as res:
+                    data = json.loads(res.read().decode('utf-8'))
+
+                # ✅ FIXED RESPONSE PARSING
+                candidates = data.get('candidates', [])
+                if candidates:
+                    parts = candidates[0].get('content', {}).get('parts', [])
+                    response_text = ''.join(
+                        part.get('text', '') for part in parts
+                    ).strip()
+                else:
+                    response_text = 'No response from Gemini model.'
+
+            except urllib.error.HTTPError as he:
+                err_body = he.read().decode('utf-8') if he.fp else ''
+                response_text = f"AI service error: HTTP {he.code} {he.reason} - {err_body}"
             except Exception as e:
                 response_text = f"AI service error: {str(e)}"
         else:
             response_text = (
-                "AI assistant is not configured. Please set ANTHROPIC_API_KEY in settings.py. "
-                "Once configured, I can help with task planning, deadline risks, "
-                "priority suggestions, and project insights."
+                'AI assistant is not configured. Please set GEMINI_API_KEY in settings.py. '
+                'Once configured, I can help with task planning, deadline risks, '
+                'priority suggestions, and project insights.'
             )
 
         AIChatHistory.objects.create(

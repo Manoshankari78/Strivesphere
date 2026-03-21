@@ -1,11 +1,15 @@
+import os
 from pathlib import Path
+from dotenv import load_dotenv
 from datetime import timedelta
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = 'django-insecure-strivesphere-secret-key-change-in-production'
+load_dotenv(BASE_DIR / '.env')
 
-DEBUG = True
+SECRET_KEY = os.getenv('SECRET_KEY')
+
+DEBUG = os.getenv('DEBUG') == 'True'
 
 ALLOWED_HOSTS = ['*']
 
@@ -117,9 +121,9 @@ EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_PORT = 587
 EMAIL_USE_TLS = True
 # ⚠️  Replace these with your real Gmail + App Password
-EMAIL_HOST_USER = 'strivesphere360@gmail.com'
-EMAIL_HOST_PASSWORD = 'your-gmail-app-password-here'
-DEFAULT_FROM_EMAIL = 'StriveSphere <strivesphere360@gmail.com>'
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD')
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL')
 
 # To use console email (prints to terminal) during dev, uncomment:
 # EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
@@ -128,6 +132,7 @@ DEFAULT_FROM_EMAIL = 'StriveSphere <strivesphere360@gmail.com>'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
-# ── Anthropic AI ───────────────────────────────────────────
-# Replace with your key from https://console.anthropic.com
-ANTHROPIC_API_KEY = 'your-anthropic-api-key-here'
+# ── Google Gemini AI ───────────────────────────────────────
+# Replace with your Gemini API key from Google Cloud
+GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
+GEMINI_MODEL = 'gemini-2.5-flash-lite'  # model changed to gemini-2.5-flash-lite per request
