@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   getProjects, createProject, updateProject, deleteProject,
   getMyInvitations, respondInvitation,
+  getMyTasks,
 } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
@@ -305,6 +306,7 @@ export default function Dashboard() {
 
   const [projects,     setProjects]     = useState([])
   const [invitations,  setInvitations]  = useState([])
+  const [myTasks,      setMyTasks]      = useState([])
   const [loading,      setLoading]      = useState(true)
   const [search,       setSearch]       = useState('')
   const [filterStatus, setFilterStatus] = useState('')
@@ -320,10 +322,12 @@ export default function Dashboard() {
     Promise.all([
       getProjects(),
       getMyInvitations(),
+      getMyTasks(),
     ])
-      .then(([projRes, invRes]) => {
+      .then(([projRes, invRes, tasksRes]) => {
         setProjects(projRes.data)
         setInvitations(invRes.data)
+        setMyTasks(tasksRes.data)
       })
       .catch(() => showToast('Failed to load data', 'fa-times-circle'))
       .finally(() => setLoading(false))
@@ -391,6 +395,9 @@ export default function Dashboard() {
   const activeCount  = projects.filter(p => p.status === 'active').length
   const overdueCount = projects.filter(p => p.end_date && new Date(p.end_date) < new Date() && p.status !== 'completed').length
 
+  const assignedToMeTasks = myTasks.filter(t => t.assigned_to?.id === user?.id)
+  const assignedOpenTasks = assignedToMeTasks.filter(t => t.board_name !== 'Done')
+
   /* ──────────────────────────────────────────────────────── */
   return (
     <div className="dashboard">
@@ -452,6 +459,42 @@ export default function Dashboard() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* ── My Assigned Tasks ── */}
+        {!loading && (
+          <div style={{ marginBottom: 22 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 600 }}>Tasks assigned to you</h3>
+              <span style={{ color: 'var(--light-gray)', fontSize: '0.85rem' }}>
+                {assignedOpenTasks.length} open / {assignedToMeTasks.length} total
+              </span>
+            </div>
+            {assignedToMeTasks.length === 0 ? (
+              <div style={{ padding: '16px', borderRadius: 10, border: '1px solid var(--glass-border)', color: 'var(--light-gray)' }}>
+                No tasks assigned to you yet. Once a teammate assigns a task, it appears here.
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10 }}>
+                {assignedToMeTasks.slice(0, 6).map(task => (
+                  <div key={task.id} style={{ borderRadius: 10, border: '1px solid var(--glass-border)', padding: 12, background: 'var(--glass)', cursor: 'pointer' }} onClick={() => navigate(`/project/${task.project_id}`)}>
+                    <div style={{ fontWeight: 600, marginBottom: 6 }}>{task.title}</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--light-gray)' }}>
+                      Project: {task.board_name || '–'}
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--light-gray)' }}>
+                      Priority: {task.priority}
+                    </div>
+                    {task.due_date && (
+                      <div style={{ fontSize: '0.78rem', color: task.board_name === 'Done' ? 'var(--success)' : 'var(--danger)' }}>
+                        Due: {new Date(task.due_date).toLocaleDateString('en', { month: 'short', day: 'numeric' })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

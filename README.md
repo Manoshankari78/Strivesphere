@@ -554,6 +554,201 @@ All emails use `fail_silently=True` so a misconfigured SMTP server never breaks 
 
 The AI assistant is powered by **Google Gemini API**.
 
+### Context-Aware Responses
+The chatbot receives the following context for each query:
+- Current project name and description
+- Task breakdown by status (To Do / In Progress / Review / Done)
+- Overdue tasks count
+- Team members list
+- Recent activity log
+
+### Chat History
+- All conversations saved to `AIChatHistory` model
+- Scoped per user per project
+- Accessible via `/api/ai/history/`
+
+### Rate Limiting
+- No explicit rate limiting implemented (Gemini handles this)
+- Consider adding Django throttling if needed for production
+
+---
+
+## 13. Running in Production
+
+### Backend (Django)
+
+1. **Environment Variables**
+   ```bash
+   # Create .env file in backend/
+   SECRET_KEY=your-django-secret-key
+   DEBUG=False
+   ALLOWED_HOSTS=yourdomain.com,www.yourdomain.com
+   DATABASE_URL=sqlite:///db.sqlite3  # Or PostgreSQL/MySQL
+   EMAIL_HOST_USER=your-email@gmail.com
+   EMAIL_HOST_PASSWORD=app-password
+   GEMINI_API_KEY=your-api-key
+   ```
+
+2. **Static Files**
+   ```bash
+   python manage.py collectstatic
+   ```
+
+3. **WSGI Server (Gunicorn)**
+   ```bash
+   pip install gunicorn
+   gunicorn core.wsgi:application --bind 0.0.0.0:8000
+   ```
+
+4. **Reverse Proxy (Nginx)**
+   ```
+   server {
+       listen 80;
+       server_name yourdomain.com;
+
+       location / {
+           proxy_pass http://127.0.0.1:8000;
+           proxy_set_header Host $host;
+           proxy_set_header X-Real-IP $remote_addr;
+       }
+
+       location /media/ {
+           alias /path/to/strivesphere/backend/media/;
+       }
+
+       location /static/ {
+           alias /path/to/strivesphere/backend/static/;
+       }
+   }
+   ```
+
+### Frontend (React)
+
+1. **Build for Production**
+   ```bash
+   cd frontend
+   npm run build
+   ```
+
+2. **Serve Static Files**
+   - Copy `frontend/dist/` to your web server
+   - Or use Nginx to serve the built files
+
+3. **Nginx Configuration for SPA**
+   ```
+   server {
+       listen 80;
+       server_name yourdomain.com;
+       root /path/to/dist;
+       index index.html;
+
+       location / {
+           try_files $uri $uri/ /index.html;
+       }
+
+       location /api/ {
+           proxy_pass http://127.0.0.1:8000/api/;
+           proxy_set_header Host $host;
+       }
+
+       location /media/ {
+           proxy_pass http://127.0.0.1:8000/media/;
+       }
+   }
+   ```
+
+### SSL Certificate (Let's Encrypt)
+```bash
+sudo apt install certbot python3-certbot-nginx
+sudo certbot --nginx -d yourdomain.com
+```
+
+---
+
+## 14. Troubleshooting
+
+### Common Issues
+
+**1. CORS Errors in Development**
+- Ensure Django is running on port 8000
+- Vite dev server proxies `/api` and `/media` automatically
+- Check `frontend/vite.config.js` proxy settings
+
+**2. Email Not Sending**
+- Verify Gmail app password (16 characters, no spaces)
+- Check `EMAIL_HOST_USER` and `EMAIL_HOST_PASSWORD` in settings.py
+- Use console backend for testing: `EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'`
+
+**3. AI Chatbot Not Working**
+- Verify `GEMINI_API_KEY` is set correctly
+- Check API quota on Google AI Studio
+- Ensure `google-generativeai` is installed: `pip install google-generativeai`
+
+**4. File Uploads Not Working**
+- Check `MEDIA_ROOT` and `MEDIA_URL` in settings.py
+- Ensure `/media/` directory is writable by Django process
+- For production, configure web server to serve media files
+
+**5. Database Migration Errors**
+```bash
+python manage.py showmigrations  # Check status
+python manage.py migrate --fake-initial  # If needed
+```
+
+**6. JWT Token Issues**
+- Access tokens expire in 60 minutes
+- Refresh tokens last 7 days
+- Check browser dev tools → Application → Local Storage for tokens
+
+**7. Drag-and-Drop Not Working**
+- Ensure `@hello-pangea/dnd` is installed
+- Check browser console for React DnD errors
+- Verify task positions are updating correctly
+
+**8. Notifications Not Appearing**
+- Check 15-second polling interval in `NotificationBell.jsx`
+- Verify user permissions for the project
+- Check Django admin for notification records
+
+### Debug Commands
+```bash
+# Backend
+python manage.py shell  # Interactive Django shell
+python manage.py dbshell  # Direct database access
+
+# Frontend
+npm run dev -- --host  # Expose dev server to network
+```
+
+### Logs
+- Django logs: Check terminal where `runserver` is running
+- Nginx logs: `/var/log/nginx/error.log`
+- Browser console: F12 → Console tab
+
+---
+
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+## Contributing
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add some amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+### Development Guidelines
+- Follow PEP 8 for Python code
+- Use ESLint for JavaScript/React code
+- Write tests for new features
+- Update documentation as needed
+
+---
+
+*Last updated: March 23, 2026*
+
 ### What it knows
 When you are on a project board page, the chatbot automatically receives context:
 - Project name and status

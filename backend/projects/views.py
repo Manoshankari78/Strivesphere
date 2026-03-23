@@ -67,12 +67,17 @@ class ProjectListCreate(APIView):
             user=request.user
         ).values_list('team_id', flat=True)
 
-        # Projects where user is creator OR project's team includes this user
-        projects = Project.objects.filter(
-            Q(created_by=request.user) | Q(team_id__in=user_team_ids)
+        assigned_project_ids = Task.objects.filter(
+            assigned_to=request.user
+        ).values_list('board__project_id', flat=True).distinct()
+
+        all_projects = Project.objects.filter(
+            Q(created_by=request.user)
+            | Q(team_id__in=user_team_ids)
+            | Q(pk__in=assigned_project_ids)
         ).distinct().select_related('created_by', 'team')
 
-        serializer = ProjectSerializer(projects, many=True, context={'request': request})
+        serializer = ProjectSerializer(all_projects, many=True, context={'request': request})
         return Response(serializer.data)
 
     def post(self, request):
@@ -100,20 +105,26 @@ class ProjectDetail(APIView):
         user_team_ids = TeamMember.objects.filter(
             user=user
         ).values_list('team_id', flat=True)
-        try:
-            return Project.objects.filter(
-                Q(created_by=user) | Q(team_id__in=user_team_ids)
-            ).get(pk=pk)
-        except Project.DoesNotExist:
-            return None
+        
+        # Check if user is creator or team member
+        project = Project.objects.filter(
+            Q(created_by=user) | Q(team_id__in=user_team_ids)
+        ).filter(pk=pk).first()
+        
+        # If not, check if user has assigned tasks
+        if not project:
+            assigned_project_ids = Task.objects.filter(
+                assigned_to=user
+            ).values_list('board__project_id', flat=True).distinct()
+            project = Project.objects.filter(pk__in=assigned_project_ids, pk=pk).first()
+        
+        return project
 
     def get(self, request, pk):
         project = self.get_object(pk, request.user)
         if not project:
             return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
         return Response(ProjectSerializer(project, context={'request': request}).data)
-
-    def patch(self, request, pk):
         project = self.get_object(pk, request.user)
         if not project:
             return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
@@ -143,6 +154,26 @@ class BoardListCreate(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
+        # Check access to project
+        from accounts.models import TeamMember
+        user_team_ids = TeamMember.objects.filter(user=request.user).values_list('team_id', flat=True)
+        
+        # Check creator or team member access
+        project = Project.objects.filter(
+            Q(created_by=request.user) | Q(team_id__in=user_team_ids),
+            pk=pk
+        ).first()
+        
+        # If not, check assigned tasks access
+        if not project:
+            assigned_project_ids = Task.objects.filter(
+                assigned_to=request.user
+            ).values_list('board__project_id', flat=True).distinct()
+            project = Project.objects.filter(pk__in=assigned_project_ids, pk=pk).first()
+        
+        if not project:
+            return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
+
         boards = Board.objects.filter(project_id=pk).prefetch_related(
             'tasks__assigned_to',
             'tasks__created_by',
@@ -154,6 +185,8 @@ class BoardListCreate(APIView):
     def post(self, request, pk):
         try:
             project = Project.objects.get(id=pk)
+            if project.created_by != request.user:
+                return Response({'error': 'Not authorized'}, status=status.HTTP_403_FORBIDDEN)
             serializer = BoardSerializer(data=request.data)
             if serializer.is_valid():
                 board = serializer.save(project=project)
@@ -166,6 +199,14 @@ class BoardListCreate(APIView):
 # ── Tasks ───────────────────────────────────────────────────
 class TaskListCreate(APIView):
     permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        # Return tasks assigned to or created by the current user for dashboard / "My Tasks".
+        tasks = Task.objects.filter(
+            Q(assigned_to=request.user) | Q(created_by=request.user)
+        ).select_related('board', 'assigned_to', 'created_by').order_by('-updated_at')
+        serializer = TaskSerializer(tasks, many=True, context={'request': request})
+        return Response(serializer.data)
 
     def post(self, request):
         serializer = TaskSerializer(data=request.data, context={'request': request})
@@ -188,22 +229,31 @@ class TaskListCreate(APIView):
 class TaskDetail(APIView):
     permission_classes = [IsAuthenticated]
 
-    def get_object(self, pk):
+    def get_object(self, pk, user):
         try:
-            return Task.objects.select_related(
+            task = Task.objects.select_related(
                 'board__project', 'assigned_to', 'created_by'
             ).get(pk=pk)
+            # Check access to project
+            from accounts.models import TeamMember
+            user_team_ids = TeamMember.objects.filter(user=user).values_list('team_id', flat=True)
+            has_access = (
+                task.board.project.created_by == user or
+                task.board.project.team_id in user_team_ids or
+                task.assigned_to == user
+            )
+            return task if has_access else None
         except Task.DoesNotExist:
             return None
 
     def get(self, request, pk):
-        task = self.get_object(pk)
+        task = self.get_object(pk, request.user)
         if not task:
             return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
         return Response(TaskSerializer(task, context={'request': request}).data)
 
     def patch(self, request, pk):
-        task = self.get_object(pk)
+        task = self.get_object(pk, request.user)
         if not task:
             return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -227,7 +277,7 @@ class TaskDetail(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, pk):
-        task = self.get_object(pk)
+        task = self.get_object(pk, request.user)
         if not task:
             return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
         project = task.board.project
@@ -245,14 +295,39 @@ class CommentListCreate(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, task_id):
-        comments = Comment.objects.filter(
-            task_id=task_id
-        ).select_related('user').order_by('created_at')
-        return Response(CommentSerializer(comments, many=True).data)
+        try:
+            task = Task.objects.select_related('board__project').get(id=task_id)
+            # Check access
+            from accounts.models import TeamMember
+            user_team_ids = TeamMember.objects.filter(user=request.user).values_list('team_id', flat=True)
+            has_access = (
+                task.board.project.created_by == request.user or
+                task.board.project.team_id in user_team_ids or
+                task.assigned_to == request.user
+            )
+            if not has_access:
+                return Response({'error': 'Not authorized'}, status=status.HTTP_403_FORBIDDEN)
+            comments = Comment.objects.filter(
+                task_id=task_id
+            ).select_related('user').order_by('created_at')
+            return Response(CommentSerializer(comments, many=True).data)
+        except Task.DoesNotExist:
+            return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
 
     def post(self, request, task_id):
         try:
             task    = Task.objects.select_related('board__project').get(id=task_id)
+            # Check access
+            from accounts.models import TeamMember
+            user_team_ids = TeamMember.objects.filter(user=request.user).values_list('team_id', flat=True)
+            has_access = (
+                task.board.project.created_by == request.user or
+                task.board.project.team_id in user_team_ids or
+                task.assigned_to == request.user
+            )
+            if not has_access:
+                return Response({'error': 'Not authorized'}, status=status.HTTP_403_FORBIDDEN)
+
             content = request.data.get('content', '').strip()
             if not content:
                 return Response({'error': 'Content required'}, status=status.HTTP_400_BAD_REQUEST)
@@ -354,6 +429,16 @@ class ActivityLogView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
+        # Check access to project
+        from accounts.models import TeamMember
+        user_team_ids = TeamMember.objects.filter(user=request.user).values_list('team_id', flat=True)
+        try:
+            Project.objects.filter(
+                Q(created_by=request.user) | Q(team_id__in=user_team_ids) | Q(board__tasks__assigned_to=request.user)
+            ).get(pk=pk)
+        except Project.DoesNotExist:
+            return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
+
         logs = ActivityLog.objects.filter(
             project_id=pk
         ).select_related('user').order_by('-created_at')[:50]
@@ -365,12 +450,37 @@ class AttachmentListCreate(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, task_id):
-        atts = Attachment.objects.filter(task_id=task_id).select_related('user')
-        return Response(AttachmentSerializer(atts, many=True, context={'request': request}).data)
+        try:
+            task = Task.objects.select_related('board__project').get(id=task_id)
+            # Check if user has access to the project
+            from accounts.models import TeamMember
+            user_team_ids = TeamMember.objects.filter(user=request.user).values_list('team_id', flat=True)
+            has_access = (
+                task.board.project.created_by == request.user or
+                task.board.project.team_id in user_team_ids or
+                task.assigned_to == request.user
+            )
+            if not has_access:
+                return Response({'error': 'Not authorized'}, status=status.HTTP_403_FORBIDDEN)
+            atts = Attachment.objects.filter(task_id=task_id).select_related('user')
+            return Response(AttachmentSerializer(atts, many=True, context={'request': request}).data)
+        except Task.DoesNotExist:
+            return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
 
     def post(self, request, task_id):
         try:
-            task     = Task.objects.get(id=task_id)
+            task = Task.objects.select_related('board__project').get(id=task_id)
+            # Check if user has access to the project
+            from accounts.models import TeamMember
+            user_team_ids = TeamMember.objects.filter(user=request.user).values_list('team_id', flat=True)
+            has_access = (
+                task.board.project.created_by == request.user or
+                task.board.project.team_id in user_team_ids or
+                task.assigned_to == request.user
+            )
+            if not has_access:
+                return Response({'error': 'Not authorized'}, status=status.HTTP_403_FORBIDDEN)
+
             file_obj = request.FILES.get('file')
             if not file_obj:
                 return Response({'error': 'No file provided'}, status=status.HTTP_400_BAD_REQUEST)
@@ -407,37 +517,43 @@ class ProjectAnalyticsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
+        # Check access
+        from accounts.models import TeamMember
+        user_team_ids = TeamMember.objects.filter(user=request.user).values_list('team_id', flat=True)
         try:
-            project = Project.objects.get(pk=pk)
-            tasks   = Task.objects.filter(board__project=project).select_related('board', 'assigned_to')
-            today   = datetime.date.today()
-
-            by_assignee = {}
-            for t in tasks:
-                if t.assigned_to:
-                    name = t.assigned_to.username
-                    by_assignee[name] = by_assignee.get(name, 0) + 1
-
-            return Response({
-                'total_tasks':  tasks.count(),
-                'progress':     project.progress(),
-                'task_stats':   project.task_stats(),
-                'by_priority': {
-                    p: tasks.filter(priority=p).count()
-                    for p in ['low', 'medium', 'high', 'critical']
-                },
-                'by_board': [
-                    {'name': b.name, 'count': b.tasks.count()}
-                    for b in project.boards.all()
-                ],
-                'by_assignee':          by_assignee,
-                'overdue_count':        tasks.filter(
-                    due_date__date__lt=today
-                ).exclude(board__name='Done').count(),
-                'completed_this_week':  tasks.filter(
-                    board__name='Done',
-                    updated_at__date__gte=today - datetime.timedelta(days=7),
-                ).count(),
-            })
+            project = Project.objects.filter(
+                Q(created_by=request.user) | Q(team_id__in=user_team_ids) | Q(board__tasks__assigned_to=request.user)
+            ).get(pk=pk)
         except Project.DoesNotExist:
             return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
+
+        tasks   = Task.objects.filter(board__project=project).select_related('board', 'assigned_to')
+        today   = datetime.date.today()
+
+        by_assignee = {}
+        for t in tasks:
+            if t.assigned_to:
+                name = t.assigned_to.username
+                by_assignee[name] = by_assignee.get(name, 0) + 1
+
+        return Response({
+            'total_tasks':  tasks.count(),
+            'progress':     project.progress(),
+            'task_stats':   project.task_stats(),
+            'by_priority': {
+                p: tasks.filter(priority=p).count()
+                for p in ['low', 'medium', 'high', 'critical']
+            },
+            'by_board': [
+                {'name': b.name, 'count': b.tasks.count()}
+                for b in project.boards.all()
+            ],
+            'by_assignee':          by_assignee,
+            'overdue_count':        tasks.filter(
+                due_date__date__lt=today
+            ).exclude(board__name='Done').count(),
+            'completed_this_week':  tasks.filter(
+                board__name='Done',
+                updated_at__date__gte=today - datetime.timedelta(days=7),
+            ).count(),
+        })

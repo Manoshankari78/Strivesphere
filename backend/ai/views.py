@@ -64,7 +64,7 @@ class AIChatView(APIView):
                     f'?key={urllib.parse.quote(api_key)}'
                 )
 
-                # ✅ FIXED PAYLOAD
+                # ✅ FIXED PAYLOAD for Gemini generateContent API
                 payload = {
                     "contents": [
                         {
@@ -77,8 +77,7 @@ class AIChatView(APIView):
                     ],
                     "generationConfig": {
                         "temperature": 0.3,
-                        "maxOutputTokens": 1024,
-                        "candidateCount": 1,
+                        "maxOutputTokens": 1024
                     }
                 }
 

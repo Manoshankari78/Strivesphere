@@ -62,10 +62,11 @@ export const getBoards   = (projectId)       => axios.get(`${BASE}/projects/${pr
 export const createBoard = (projectId, data) => axios.post(`${BASE}/projects/${projectId}/boards/`, data)
 
 // ── Tasks ─────────────────────────────────────────────────
-export const createTask = (data)      => axios.post(`${BASE}/tasks/`, data)
-export const getTask    = (id)        => axios.get(`${BASE}/tasks/${id}/`)
-export const updateTask = (id, data)  => axios.patch(`${BASE}/tasks/${id}/`, data)
-export const deleteTask = (id)        => axios.delete(`${BASE}/tasks/${id}/`)
+export const getMyTasks   = ()        => axios.get(`${BASE}/tasks/`)
+export const createTask   = (data)    => axios.post(`${BASE}/tasks/`, data)
+export const getTask      = (id)      => axios.get(`${BASE}/tasks/${id}/`)
+export const updateTask   = (id, data)=> axios.patch(`${BASE}/tasks/${id}/`, data)
+export const deleteTask   = (id)      => axios.delete(`${BASE}/tasks/${id}/`)
 
 // ── Comments ──────────────────────────────────────────────
 export const getComments = (taskId)        => axios.get(`${BASE}/tasks/${taskId}/comments/`)
